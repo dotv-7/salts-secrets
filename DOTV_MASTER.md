@@ -714,3 +714,36 @@ key 和入口：
 | `dotv/public_allowlist.json` | 看板勾选的公开清单，每条带指纹，可带访客版改写稿 `public_text` | 不注入主人侧；同步后变成访客的 `public_context.json` |
 | `profiles/public/` | 访客的整套 HERMES_HOME，见 13.2 | 只对访客会话生效 |
 | `logs/`、`cache/`、`installs/`、`kanban.db`、`projects.db` | 运行时：日志、缓存、Python 环境、看板和项目库 | 不注入 |
+
+### 13.6 服务器 dotv-us 上的两套 Hermes（2026-11-08）
+
+`ssh dotv-us`（主机 VM-0-7-ubuntu）。服务器上跑着两套完全分开的 Hermes，目录、容器、端口、key 都不共享。
+
+| 项 | 我自己的 Hermes | Lena 的演示 Hermes（Salt，给参赛选手用） |
+|---|---|---|
+| 网址 | https://527.dotv.io | https://salt.dotv.io |
+| HERMES_HOME | `/dotv/hermes_workspace` | `/dotv/salt_workspace` |
+| Hermes 容器 | `hermes`（nousresearch/hermes-agent:v0.23.0） | `hermes-salt`（v0.23.0），API `127.0.0.1:8652` |
+| 聊天窗容器 | `dotv-527`，`127.0.0.1:8781` | `salt-chat`，`127.0.0.1:8782` |
+| 聊天窗配置 | `/dotv/ops/dotv-527/dotv.env`（`SALT_*` 变量，权限 600） | `/dotv/ops/salt/salt.env`（`SALT_*` 变量，权限 600） |
+| 重新部署 | `sudo bash /dotv/ops/dotv-527/deploy_527.sh <src>` | `sudo bash /dotv/ops/salt/deploy_salt.sh <src>` |
+| 页面上的名字 | dotv / dotv（`SALT_OWNER_NAME`、`SALT_PUBLIC_NAME`） | Lena / Salt（默认值） |
+| 主人口令 | 我自己的 | 部署时随机生成，存在 `/dotv/ops/salt/owner_passphrase`（600），之后固定不变；`ssh dotv-us sudo cat /dotv/ops/salt/owner_passphrase` 查看 |
+| 数据 | 我自己的 memory | 从 Mac `~/code/hermes_workspace_1105` 搬的虚构数据：memory、SOUL、workspace、private、skills、public profile、批准清单；125 个会话（Telegram/Discord 账号 ID 已抹）、36 条 cron（全部停用）；terminal.cwd 设为 workspace，和 Mac 一致 |
+
+共同点：
+
+- 源码是仓库 `salts_secrets/` 加 `demo/` 的 git archive，放在 `/dotv/ops/dotv-527/src-<commit>`，两个聊天窗容器都把它挂到 `/src`。现在用的是哪一份：`docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' salt-chat`。
+- 两套 Hermes 的主人 profile 和 public profile 都装了同一个插件 `salts-secrets`，`/api/health` 显示 `ISOLATION OK · 8 checks`。旧的 dotv-guest-gate、dotv-public-context 已经移除。
+- 模型用我自己 Hermes 里的 DeepSeek 配置（setup 会把 `model` 和 `providers` 一起复制给 public profile）。
+- nginx 反代加 certbot 证书，http 自动跳 https。
+- 服务器上没有 DOTV_MASTER.md，没有 8806 资料站，也没有 Mac 上的 config.yaml、.env、auth.json 和 banker profile。
+- 备份：`/dotv/ops/upgrade-0.23-20261108023556/`（升级 v0.23.0 前的整份 hermes_workspace 和旧容器配置）、`/dotv/ops/salt/pre-import-*`（导入会话和 cron 前）、`/dotv/ops/salt/pre-rename-*`（env 改 `SALT_` 前）、`/dotv/ops/salt/pre-lena-rename-*`（Lena 数据里去掉 dotv 前）。
+
+部署新代码：
+
+```
+git archive HEAD salts_secrets demo -o /tmp/src.tgz && scp /tmp/src.tgz dotv-us:/tmp/
+ssh dotv-us 'D=/dotv/ops/dotv-527/src-$(date +%s); sudo mkdir -p $D && sudo tar -xzf /tmp/src.tgz -C $D \
+  && sudo bash /dotv/ops/salt/deploy_salt.sh $D && sudo bash /dotv/ops/dotv-527/deploy_527.sh $D'
+```
